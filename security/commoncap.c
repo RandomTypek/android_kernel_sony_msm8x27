@@ -274,6 +274,15 @@ int cap_capset(struct cred *new,
 	new->cap_effective   = *effective;
 	new->cap_inheritable = *inheritable;
 	new->cap_permitted   = *permitted;
+
+	/*
+	 * Mask off ambient bits that are no longer both permitted and
+	 * inheritable (ambient backport: the invariant pA <= pP & pI must
+	 * hold after any capset).
+	 */
+	new->cap_ambient = cap_intersect(new->cap_ambient,
+					 cap_intersect(*permitted,
+						       *inheritable));
 	return 0;
 }
 
@@ -544,10 +553,36 @@ skip:
 	new->suid = new->fsuid = new->euid;
 	new->sgid = new->fsgid = new->egid;
 
+	/*
+	 * Ambient capabilities (backport of upstream 58319057b784):
+	 * a set[ug]id transition or the presence of file capabilities cancels
+	 * the ambient set; otherwise fold pA' into the new permitted/effective:
+	 *   pP' = (X & fP) | (pI & fI) | pA'
+	 *   pE' = (fE ? pP' : pA')
+	 * For the common case (empty ambient set) this is all a no-op, so only
+	 * processes that explicitly PR_CAP_AMBIENT_RAISE'd are affected.
+	 */
+	if (has_cap || new->euid != old->uid || new->egid != old->gid)
+		cap_clear(new->cap_ambient);
+
+	/*
+	 * Defensively re-assert the invariant pA' <= pP' & pI' here rather than
+	 * trusting every credential-reduction path in this old kernel to have
+	 * maintained it: only ambient bits still backed by both the new
+	 * permitted and inheritable sets are allowed to be folded in. (For the
+	 * crash_dump case CAP_SYS_PTRACE stays in inheritable across exec, so
+	 * this is a no-op there; it only closes a theoretical setuid-drop hole.)
+	 */
+	new->cap_ambient = cap_intersect(new->cap_ambient,
+					 cap_intersect(new->cap_permitted,
+						       new->cap_inheritable));
+
+	new->cap_permitted = cap_combine(new->cap_permitted, new->cap_ambient);
+
 	if (effective)
 		new->cap_effective = new->cap_permitted;
 	else
-		cap_clear(new->cap_effective);
+		new->cap_effective = new->cap_ambient;
 	bprm->cap_effective = effective;
 
 	/*
