@@ -98,8 +98,12 @@ static int alarmtimer_rtc_add_device(struct device *dev,
 
 static inline void alarmtimer_rtc_timer_init(void)
 {
-	mutex_init(&power_on_alarm_lock);
-
+	/*
+	 * nicki: the QCOM "power_on_alarm" feature (and its power_on_alarm_lock
+	 * mutex) lives in the legacy drivers/rtc/alarm.c which is disabled now
+	 * that we use the upstream alarmtimer for Oreo timerfd alarms. Drop the
+	 * orphaned mutex_init; plain upstream rtc_timer_init is all we need.
+	 */
 	rtc_timer_init(&rtctimer, NULL, NULL);
 }
 
