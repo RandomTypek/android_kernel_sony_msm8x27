@@ -1,45 +1,46 @@
-# Hana-Kernel_MSM8627-Lineage_14.1
+# android_kernel_sony_msm8x27 — LineageOS 15.1 (Android 8.1) for Sony Xperia M (`nicki`)
 
-Hana Kernel Development. Hana kernel based on Lineage OS source, and included many improvement and optimization on processor,gpu and include some feature for Xperia M / M dual devices that use Marshmallow as base ROM.
+Linux 3.4 kernel for the Qualcomm MSM8227 Sony Xperia M / M dual (`nicki`),
+carrying the backports needed to run **Android 8.1 (Oreo)** on this 2013 CAF
+3.4 kernel. Branch: **`lineage-15.1-nicki`**.
 
-Hana offered kernel stability, smoothness process on cpu and
-This kernel is include several feature to increase performance and ARM is aim for all improvement, Custom governor and custom I/O Scheduler is already included too here.
+Part of the **[VibeXperia](https://github.com/RandomTypek/VibeXperia)** port —
+see that repo for the device tree, patches, build notes and a working/not-working
+matrix.
 
-This kernel need kernel configuration app to control this kernel, so try to find kernel configuration app after flash this kernel.
+## Oreo bring-up backports (on top of the LineageOS base)
 
-This kernel feature is :
-- Compatibility with AOSP,CM And LineageOS based ROM [Android 6.0+]
-- Added overclock up to 1,7Ghz
-- Added Double Tap 2 Wake Feature
-- Added CPU Voltage Control
-- Added Overclocked GPU to 500Mhz
-- Added Alucard Hotplug
-- Added USB Fastcharge 
-- Added custom CPU Governor 
-: Alucard,Intelliactive,IntelliMM,Lionheart,IntelliDemand & HYPER
-- Added custom I/O Sched Governor 
-: zen,sio,sioplus,tripndroid,fifo,fiops and vr
-- Added fast charge feature (Enable By Default)
-- Compiled using GCC 4.9 GCC Toolchains 
-- Updated I/O Sched default list
-- Sync from latest LineageOS Kernel Source 20170701
+- **binder** — multiple `/dev` instances (`hwbinder` / `vndbinder`) **and**
+  scatter-gather (`BINDER_TYPE_PTR/FDA`, `BC_TRANSACTION_SG`). Without these,
+  `hwservicemanager` crash-loops and every Oreo HIDL transaction fails. This is
+  the make-or-break change for Treble/HIDL on a 3.4 binder.
+- **timerfd / alarmtimer** — `CLOCK_BOOTTIME` + `CLOCK_*_ALARM` support; swaps
+  the legacy `android_alarm` driver for the upstream `alarmtimer`, so RTC
+  wake-alarms work instead of `LOG_ALWAYS_FATAL` in `AlarmManagerService`.
+- **PR_CAP_AMBIENT** — ambient capability set so Android `crash_dump` can raise
+  `CAP_SYS_PTRACE` across exec and produce native tombstones for non-root crashes.
+- **net** — emit `NL80211_ATTR_MAC` (required by `wificond`) and make
+  `rtnetlink_rcv_msg` ignore unknown attributes (e.g. Oreo netd's
+  `FRA_UID_RANGE`) instead of `-EINVAL`, unblocking IPv4 routing/DNS over Wi-Fi.
+- **display (msm_fb/mdp)** — don't register the panel early-suspend handlers and
+  late-resume from `FB_BLANK_UNBLANK`, fixing the ~2.5 min wake hang caused by the
+  early-suspend chain fighting Oreo HWC's `FBIOBLANK` power path.
+- **defconfig** — `lineageos_nicki_defconfig`: binder devices, drop legacy alarm,
+  plus perf/debug tuning.
 
-More details on changelog for custom build in kernel source
+The history before these commits is the LineageOS kernel base (originally the
+"Hana" MSM8627 kernel by Ron Gokhale / @PecanCM and contributors); these commits
+add the Oreo support on top.
 
-Hana Kernel XDA Thread
-http://forum.xda-developers.com/xperia-m/orig-development/6-0-aoicore-kernel-t3454265
+## Build
 
-Testing build is still not available on source
+This kernel is built in-tree by `brunch nicki` via the VibeXperia device tree —
+see the [VibeXperia README](https://github.com/RandomTypek/VibeXperia) for the
+full build instructions.
 
-#BETA PROJECT / FINAL PROJECT
+## Credits
 
-Build status : PREPARED
-
-Thanks to :
-Ron Gokhale (@PecanCM) [For Kernel Source]
-Alex Rivero (@Alex_Gamer) [Kernel Tester & Troubleshoot]
-Ngxson (@thichthat) [For DT2W Source]
-
-# Hana Kernel | Makihatayama Hana (2016)
-# Amakura Mayu | Hana / |花| Kernel Development (2017)
-# プロジェクト　ラブライブ | Project HANA (2017)
+- LineageOS / CodeAurora kernel sources
+- Hana Kernel base — Ron Gokhale (@PecanCM) and contributors
+- Oreo backports — [@RandomTypek](https://github.com/RandomTypek), with debugging
+  assistance from Claude (Anthropic)
