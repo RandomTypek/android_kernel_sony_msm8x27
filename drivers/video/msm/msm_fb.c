@@ -20,6 +20,7 @@
 #include <linux/moduleparam.h>
 #include <linux/kernel.h>
 #include <linux/slab.h>
+#include <linux/suspend.h>		/* suspend_state_t, PM_SUSPEND_ON */
 #include <linux/delay.h>
 #include <linux/mm.h>
 #include <linux/fb.h>
@@ -114,6 +115,16 @@ static int msm_fb_set_par(struct fb_info *info);
 static int msm_fb_blank_sub(int blank_mode, struct fb_info *info,
 			    boolean op_enable);
 static int msm_fb_suspend_sub(struct msm_fb_data_type *mfd);
+#ifdef CONFIG_HAS_EARLYSUSPEND
+/*
+ * Defined in kernel/power/earlysuspend.c. Oreo's SurfaceFlinger drives panel
+ * power via FBIOBLANK and never issues the legacy late-resume
+ * (request_suspend_state(PM_SUSPEND_ON)), so the early-suspend consumers that
+ * are NOT the display (e.g. the touchscreen) power down on screen-off and never
+ * come back. Drive the late-resume from the HWC-initiated panel unblank.
+ */
+extern void request_suspend_state(suspend_state_t new_state);
+#endif
 static int msm_fb_ioctl(struct fb_info *info, unsigned int cmd,
 			unsigned long arg);
 static int msm_fb_mmap(struct fb_info *info, struct vm_area_struct * vma);
@@ -1139,6 +1150,17 @@ static int msm_fb_blank_sub(int blank_mode, struct fb_info *info,
 				mfd->panel_power_on = TRUE;
 				up(&mfd->sem);
 				mfd->panel_driver_on = mfd->op_enable;
+#ifdef CONFIG_HAS_EARLYSUSPEND
+				/*
+				 * HWC just unblanked the panel on wake. Oreo does
+				 * not issue the legacy late-resume, so do it here to
+				 * resume the non-display early-suspend consumers
+				 * (touchscreen, sensors, ...). Queues async resume
+				 * work; does not re-enter the fb blank path since the
+				 * msm_fb/mdp early-suspend handlers are unregistered.
+				 */
+				request_suspend_state(PM_SUSPEND_ON);
+#endif
 			}
 		}
 		break;
@@ -1805,7 +1827,16 @@ static int msm_fb_register(struct msm_fb_data_type *mfd)
 		mfd->early_suspend.suspend = msmfb_early_suspend;
 		mfd->early_suspend.resume = msmfb_early_resume;
 		mfd->early_suspend.level = EARLY_SUSPEND_LEVEL_DISABLE_FB - 2;
-		register_early_suspend(&mfd->early_suspend);
+		/*
+		 * Do NOT register the fb early-suspend handler under Oreo.
+		 * SurfaceFlinger/HWC drives panel power directly via FBIOBLANK and
+		 * never issues the legacy request_suspend_state(PM_SUSPEND_ON)
+		 * late-resume, so registering here leaves the panel/MDP stuck in the
+		 * early-suspended state on screen-off (no late-resume ever runs) and
+		 * the next FBIOBLANK UNBLANK from HWC deadlocks for minutes until the
+		 * SF watchdog restarts it. Let HWC own panel power. See mdp.c too.
+		 */
+		/* register_early_suspend(&mfd->early_suspend); */
 	}
 #endif
 

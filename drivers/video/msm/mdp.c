@@ -3487,7 +3487,14 @@ static int mdp_register_driver(void)
 	early_suspend.level = EARLY_SUSPEND_LEVEL_DISABLE_FB - 1;
 	early_suspend.suspend = mdp_early_suspend;
 	early_suspend.resume = mdp_early_resume;
-	register_early_suspend(&early_suspend);
+	/*
+	 * Do NOT register the MDP early-suspend handler under Oreo. As with
+	 * msm_fb.c, HWC drives display power via FBIOBLANK and there is no
+	 * legacy late-resume, so an MDP early-suspend would gate MDP clocks on
+	 * screen-off with no resume, deadlocking the next FBIOBLANK UNBLANK.
+	 * MDP power is handled by the fb blank path (msm_fb_blank_sub) instead.
+	 */
+	/* register_early_suspend(&early_suspend); */
 #endif
 
 	return platform_driver_register(&mdp_driver);
