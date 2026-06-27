@@ -21,6 +21,7 @@
 #define _LINUX_BINDER_H
 
 #include <linux/ioctl.h>
+#include <linux/types.h>
 
 #define B_PACK_CHARS(c1, c2, c3, c4) \
 	((((c1)<<24)) | (((c2)<<16)) | (((c3)<<8)) | (c4))
@@ -32,6 +33,12 @@ enum {
 	BINDER_TYPE_HANDLE	= B_PACK_CHARS('s', 'h', '*', B_TYPE_LARGE),
 	BINDER_TYPE_WEAK_HANDLE	= B_PACK_CHARS('w', 'h', '*', B_TYPE_LARGE),
 	BINDER_TYPE_FD		= B_PACK_CHARS('f', 'd', '*', B_TYPE_LARGE),
+	BINDER_TYPE_PTR		= B_PACK_CHARS('p', 't', '*', B_TYPE_LARGE),
+	BINDER_TYPE_FDA		= B_PACK_CHARS('f', 'd', 'a', B_TYPE_LARGE),
+};
+
+enum {
+	BINDER_BUFFER_FLAG_HAS_PARENT = 0x01,
 };
 
 enum {
@@ -59,6 +66,32 @@ struct flat_binder_object {
 
 	/* extra data associated with local object */
 	void			*cookie;
+};
+
+/*
+ * Scatter-gather support (BINDER_TYPE_PTR / BINDER_TYPE_FDA), backported from
+ * upstream so Oreo HIDL/hwbinder transactions work. 32-bit binder (protocol 7):
+ * binder_uintptr_t / binder_size_t are pointer-sized (__u32).
+ */
+struct binder_object_header {
+	__u32		type;
+};
+
+struct binder_buffer_object {
+	struct binder_object_header	hdr;
+	__u32				flags;
+	__u32				buffer;		/* binder_uintptr_t */
+	__u32				length;		/* binder_size_t */
+	__u32				parent;		/* binder_size_t */
+	__u32				parent_offset;	/* binder_size_t */
+};
+
+struct binder_fd_array_object {
+	struct binder_object_header	hdr;
+	__u32				pad;
+	__u32				num_fds;	/* binder_size_t */
+	__u32				parent;		/* binder_size_t */
+	__u32				parent_offset;	/* binder_size_t */
 };
 
 /*
@@ -145,6 +178,11 @@ struct binder_transaction_data {
 		} ptr;
 		uint8_t	buf[8];
 	} data;
+};
+
+struct binder_transaction_data_sg {
+	struct binder_transaction_data transaction_data;
+	__u32 buffers_size;	/* binder_size_t: total size of SG buffers */
 };
 
 struct binder_ptr_cookie {
@@ -323,6 +361,13 @@ enum BinderDriverCommandProtocol {
 	BC_DEAD_BINDER_DONE = _IOW('c', 16, void *),
 	/*
 	 * void *: cookie
+	 */
+
+	BC_TRANSACTION_SG = _IOW('c', 17, struct binder_transaction_data_sg),
+	BC_REPLY_SG = _IOW('c', 18, struct binder_transaction_data_sg),
+	/*
+	 * binder_transaction_data_sg: the sent command, with scatter-gather
+	 * (BINDER_TYPE_PTR) buffers totalling buffers_size bytes.
 	 */
 };
 
