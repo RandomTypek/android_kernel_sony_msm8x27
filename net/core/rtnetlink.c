@@ -2044,9 +2044,16 @@ static int rtnetlink_rcv_msg(struct sk_buff *skb, struct nlmsghdr *nlh)
 		while (RTA_OK(attr, attrlen)) {
 			unsigned flavor = attr->rta_type;
 			if (flavor) {
-				if (flavor > rta_max[sz_idx])
-					return -EINVAL;
-				rta_buf[flavor-1] = attr;
+				/*
+				 * Ignore attributes newer than this legacy table
+				 * knows about instead of rejecting the whole message.
+				 * Modern userspace (e.g. Oreo netd sends FRA_UID_RANGE
+				 * = 20 on fib rules, above FRA_MAX) must not cause
+				 * EINVAL here; the doit handler does its own
+				 * nlmsg_parse and ignores what it doesn't understand.
+				 */
+				if (flavor <= rta_max[sz_idx])
+					rta_buf[flavor-1] = attr;
 			}
 			attr = RTA_NEXT(attr, attrlen);
 		}
