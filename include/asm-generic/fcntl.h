@@ -84,6 +84,21 @@
 #define O_PATH		010000000
 #endif
 
+/*
+ * nicki 16.0 bring-up: backport O_TMPFILE (upstream v3.11) so the exported
+ * kernel UAPI headers define it. Pie's bionic <fcntl.h> fortify layer references
+ * O_TMPFILE, and modules that pull in generated_kernel_headers (this file lands
+ * on a -I path, ahead of bionic's -isystem uapi) would otherwise fail to compile
+ * with "undeclared identifier 'O_TMPFILE'".
+ */
+#ifndef __O_TMPFILE
+#define __O_TMPFILE	020000000
+#endif
+
+/* a horrid kludge trying to make sure that this will fail on old kernels */
+#define O_TMPFILE	(__O_TMPFILE | O_DIRECTORY)
+#define O_TMPFILE_MASK	(__O_TMPFILE | O_DIRECTORY | O_CREAT)
+
 #ifndef O_NDELAY
 #define O_NDELAY	O_NONBLOCK
 #endif
