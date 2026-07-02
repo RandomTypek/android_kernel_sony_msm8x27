@@ -566,16 +566,25 @@ skip:
 		cap_clear(new->cap_ambient);
 
 	/*
-	 * Defensively re-assert the invariant pA' <= pP' & pI' here rather than
-	 * trusting every credential-reduction path in this old kernel to have
-	 * maintained it: only ambient bits still backed by both the new
-	 * permitted and inheritable sets are allowed to be folded in. (For the
-	 * crash_dump case CAP_SYS_PTRACE stays in inheritable across exec, so
-	 * this is a no-op there; it only closes a theoretical setuid-drop hole.)
+	 * Re-assert the ambient invariant before folding pA' into the permitted/
+	 * effective sets, bounding by the INHERITABLE set ONLY -- NOT by
+	 * new->cap_permitted. By this point new->cap_permitted has already been
+	 * recomputed from the file caps as (X & fP) | (pI & fI), which is EMPTY for
+	 * a normal non-root, no-file-caps exec -- e.g. a HAL started `user <foo>`
+	 * with an init `capabilities` line, which skips the pP'=bset|pI branch above
+	 * (new->euid/uid != 0). Intersecting ambient with that empty permitted zeroed
+	 * pA' -> pP'=pE'=0, so the service ran with NO effective caps: e.g.
+	 * android.hardware.wifi@1.0-service (user wifi, capabilities NET_ADMIN...)
+	 * could not bring wlan0 up -- "Failed to open socket to set up/down state
+	 * (Permission denied)" -> WiFi never enables. The pA' <= pP' half of the
+	 * invariant is already enforced at raise time (PR_CAP_AMBIENT_RAISE requires
+	 * the cap in the caller's permitted AND inheritable), and surviving an
+	 * otherwise-permitted-dropping exec is the whole purpose of ambient caps, so
+	 * bounding by pI' only is correct (matches upstream 58319057b784) and is what
+	 * lets init-granted caps actually reach the HAL. crash_dump is unaffected
+	 * (its CAP_SYS_PTRACE is in inheritable; unchanged behaviour).
 	 */
-	new->cap_ambient = cap_intersect(new->cap_ambient,
-					 cap_intersect(new->cap_permitted,
-						       new->cap_inheritable));
+	new->cap_ambient = cap_intersect(new->cap_ambient, new->cap_inheritable);
 
 	new->cap_permitted = cap_combine(new->cap_permitted, new->cap_ambient);
 
