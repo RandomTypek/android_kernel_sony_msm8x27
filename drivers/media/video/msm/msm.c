@@ -1244,12 +1244,35 @@ static unsigned int msm_poll(struct file *f, struct poll_table_struct *wait)
 		if (v4l2_event_pending(&pcam_inst->eventHandle))
 			rc |= POLLPRI;
 	} else {
+		/*
+		 * nicki: a stream fd must NEVER surface POLLERR to the HAL poll
+		 * thread here, because that thread does not act on POLLERR -- it
+		 * simply re-polls, so any fd stuck at POLLERR makes ppoll()
+		 * return instantly every iteration and the thread busy-spins a
+		 * whole CPU. Two paths produce a spurious POLLERR for a snapshot
+		 * stream fd that is still in the poll set while the JPEG encode
+		 * is in flight:
+		 *   1. msm_poll's original !streaming path returned -EINVAL,
+		 *      which the VFS poll layer reinterprets as a mask whose
+		 *      POLLERR bit is set (-EINVAL == 0xffffffea).
+		 *   2. vb2_poll() returns POLLERR once the queue's queued_list
+		 *      is empty (all captured buffers handed to the encoder),
+		 *      even though the stream is still streaming.
+		 * On Pie this permanent spin perturbs the camera blob's cond-var
+		 * handshakes and wedges the snapshot JPEG encode (photo never
+		 * saves). Register a wait on the buffer queue up front (covers
+		 * vb2_poll's early POLLERR returns, which skip its own poll_wait)
+		 * and mask POLLERR out so poll() sleeps until a buffer is
+		 * actually done and done_wq wakes it.
+		 */
+		poll_wait(f, &pcam_inst->vid_bufq.done_wq, wait);
 		if (!pcam_inst->vid_bufq.streaming) {
 			D("%s vid_bufq.streaming is off, inst=0x%x\n",
 			__func__, (u32)pcam_inst);
-			return -EINVAL;
+			return 0;
 		}
 		rc |= vb2_poll(&pcam_inst->vid_bufq, f, wait);
+		rc &= ~POLLERR;
 	}
 	D("%s returns, rc  = 0x%x\n", __func__, rc);
 	return rc;
