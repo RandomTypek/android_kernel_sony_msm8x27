@@ -6287,6 +6287,21 @@ int msm_axi_subdev_init(struct v4l2_subdev *sd,
 		goto mctl_failed;
 	}
 
+	/*
+	 * nicki (16.0 camera bring-up): the mm-qcamera-daemon on Pie can reach
+	 * this AXI init with the VFE subdev not yet fully probed, so
+	 * v4l2_get_subdevdata() returns a NULL axi_ctrl (or a NULL share_ctrl).
+	 * The stock code only NULL-checks mctl, so the axi_ref_cnt++ below
+	 * dereferences NULL -> "Kernel panic - not syncing: Fatal exception"
+	 * that resets the whole SoC (random reboot). Fail gracefully instead so
+	 * a misbehaving userspace only gets -EINVAL back.
+	 */
+	if (axi_ctrl == NULL || axi_ctrl->share_ctrl == NULL) {
+		pr_err("%s: NULL axi_ctrl/share_ctrl\n", __func__);
+		rc = -EINVAL;
+		goto mctl_failed;
+	}
+
 	axi_ctrl->share_ctrl->axi_ref_cnt++;
 	if (axi_ctrl->share_ctrl->axi_ref_cnt > 1)
 		return rc;
